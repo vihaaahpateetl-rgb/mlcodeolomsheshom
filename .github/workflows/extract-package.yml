@@ -83,4 +83,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add extracted_project PROJECT_INVENTORY.txt
           git commit -m "Add animation source files and project inventory" || echo "No changes"
-          git push
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main

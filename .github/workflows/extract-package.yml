@@ -9,6 +9,7 @@ permissions:
 jobs:
   extract:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,17 +21,66 @@ jobs:
           mkdir -p /tmp/extracted
           unzip -q /tmp/package.zip -d /tmp/extracted
 
-      - name: Inspect extracted files
+      - name: Generate project inventory
         run: |
-          find /tmp/extracted -maxdepth 4 -type f | head -300
-          du -sh /tmp/extracted
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
 
-      - name: Save extracted project
+          root = Path("/tmp/extracted")
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+
+          with open("PROJECT_INVENTORY.txt", "w") as f:
+              f.write(f"Total files: {len(files)}\n\n")
+              for p in files:
+                  f.write(f"{p.relative_to(root)} | {p.stat().st_size:,} bytes\n")
+
+          print(f"Total files: {len(files)}")
+          for p in files:
+              print(f"{p.stat().st_size:>12,}  {p.relative_to(root)}")
+          PY
+
+      - name: Prepare source files
         run: |
           mkdir -p extracted_project
-          cp -a /tmp/extracted/. extracted_project/
+          python3 - <<'PY'
+          import shutil
+          from pathlib import Path
+
+          src = Path("/tmp/extracted")
+          dst = Path("extracted_project")
+
+          extensions = {
+              ".py", ".js", ".css", ".svg", ".json",
+              ".md", ".txt", ".xml", ".yml", ".yaml"
+          }
+
+          for p in src.rglob("*"):
+              if not p.is_file():
+                  continue
+              if p.suffix.lower() not in extensions:
+                  continue
+              if p.stat().st_size >= 50 * 1024 * 1024:
+                  continue
+
+              target = dst / p.relative_to(src)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(p, target)
+
+          shutil.copy2("PROJECT_INVENTORY.txt", dst / "PROJECT_INVENTORY.txt")
+          PY
+
+      - name: Upload complete extracted package as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: complete-animation-project
+          path: /tmp/extracted/
+          retention-days: 7
+
+      - name: Upload source files to repository
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add extracted_project
-          git commit -m "Extract animation project package" || echo "No changes"
+          git add extracted_project PROJECT_INVENTORY.txt
+          git commit -m "Add animation source files and project inventory" || echo "No changes"
           git push
